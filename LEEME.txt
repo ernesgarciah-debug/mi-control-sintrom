@@ -1,0 +1,24 @@
+MI CONTROL SINTROM – VERSIÓN 6
+
+NOVEDADES
+- Nuevo icono azul con SINTROM debajo.
+- Fotografías de las cuatro porciones recortadas de las imágenes que facilitó el usuario.
+- Las tomas marcadas destacan con fondo verde intenso y etiqueta TOMADA.
+- Se puede hacer una fotografía o elegir una captura de pantalla de la pauta del Sacyl.
+- La lectura de imagen se realiza en el navegador mediante OCR. Es necesario tener conexión a internet la primera vez para cargar el lector.
+- El texto reconocido se puede corregir y las fechas/dosis se muestran en una tabla de revisión. La pauta solo se guarda tras pulsar Confirmar y guardar pauta.
+
+IMPORTANTE
+- El reconocimiento puede equivocarse, especialmente con imágenes borrosas. Compara cada fecha y dosis con la hoja del Sacyl. No se debe confiar en una lectura automática sin revisarla.
+- La aplicación no calcula ni modifica dosis médicas.
+- Los datos siguen guardándose en el almacenamiento local del navegador del dispositivo. Haz una copia de seguridad antes de actualizar y periódicamente.
+- Para actualizar la web publicada, sustituye los archivos del sitio por el contenido de esta carpeta y espera a que se actualice la caché. Si la app conserva la versión anterior, ciérrala completamente y vuelve a abrirla.
+- Los recordatorios siguen necesitando que la aplicación esté abierta y visible; no están garantizados si se cierra.
+
+
+VERSION 7 - MEJORAS
+- Añadidas las imágenes facilitadas para HEParina y NO TOMAR.
+- La revisión de pauta permite corregir fechas e indicaciones detectadas por OCR.
+- Se pueden añadir días manualmente y elegir dosis, HEParina o NO TOMAR.
+- No se permite guardar filas sin revisar o con fechas duplicadas.
+- Los datos siguen guardándose localmente en el dispositivo. Haz una copia de seguridad antes de actualizar.

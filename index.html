@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#e8f2ff">
+  <meta name="description" content="Registro personal de pauta prescrita, INR, tensión arterial y peso.">
+  <title>Mi Control Sintrom</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <!-- Cargamos Tesseract.js para el OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+<header>
+  <img src="./icon.svg" alt="" class="logo">
+  <div class="brand"><h1>Mi Control Sintrom</h1><p id="patient">Control personal</p></div>
+  <button id="patientBtn" class="icon-button" aria-label="Editar nombre" title="Editar nombre">✏️</button>
+</header>
+<main>
+  <section id="calendarPage" class="page active">
+    <div class="period-card"><span>Dosis semanal de la pauta</span><strong id="weeklyDose">—</strong><small>Media calculada a partir de las dosis introducidas. No modifica la pauta médica.</small></div>
+    <div class="calendar-head"><button id="prevMonth" aria-label="Mes anterior">‹</button><h2 id="monthTitle"></h2><button id="nextMonth" aria-label="Mes siguiente">›</button></div>
+    <div class="weekdays"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
+    <div id="calendar" class="calendar"></div>
+    <p class="legend">Toca un día para marcar la dosis como tomada. Toca otra vez para desmarcarla.</p>
+    <div class="actions"><button id="loadPlan" class="primary">Cargar pauta médica</button><button id="examplePlan">Restaurar ejemplo</button></div>
+    <section class="guide">
+      <h2>Guía visual de las porciones</h2>
+      <p>Fotografías de los comprimidos y fragmentos que has facilitado.</p>
+      <div class="dose-guide" id="doseGuide"></div>
+      <p class="hint">La guía es únicamente visual. Sigue siempre la dosis y las instrucciones indicadas por tu servicio médico.</p>
+    </section>
+  </section>
+
+  <section id="statsPage" class="page">
+    <h2>Estadísticas e historial</h2>
+    <div class="subcard"><h3>Historial de pautas</h3><div class="table-wrap"><table><thead><tr><th>Periodo</th><th>INR</th><th>Media/sem.</th><th>Estado</th><th></th></tr></thead><tbody id="plansTable"></tbody></table></div></div>
+    <div class="subcard"><h3>Registrar INR</h3><form id="inrForm" class="form-row"><label>Fecha<input type="date" id="inrDate" required></label><label>Valor INR<input type="number" id="inrValue" min="0" max="20" step="0.1" required></label><button class="primary">Guardar INR</button></form></div>
+    <div class="subcard"><h3>Evolución del INR</h3><p class="hint">Gráfica de tus valores registrados; no interpreta ni recomienda objetivos terapéuticos.</p><div id="inrChart" class="chart"></div></div>
+    <div class="subcard"><h3>Copia de seguridad</h3><p class="hint">Guarda una copia de tus registros en un archivo. Puedes recuperarla desde este apartado.</p><div class="actions"><button id="exportData" class="primary">Descargar copia</button><button id="importBackup">Restaurar copia</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div></div>
+    <div class="subcard"><h3>Recordatorios</h3><p class="hint">Dos avisos diarios mientras la aplicación esté abierta: a las 20:00 y a las 20:15. El navegador no garantiza avisos si la aplicación está cerrada.</p><label class="switch-label"><input type="checkbox" id="remindersEnabled"> Activar recordatorios</label><button id="notifyPermission" class="secondary">Permitir notificaciones</button><p id="notifyStatus" class="hint"></p></div>
+  </section>
+
+  <section id="pressurePage" class="page">
+    <h2>Seguimiento de tensión</h2>
+    <form id="bpForm" class="form-grid"><label>Fecha<input type="date" id="bpDate" required></label><label>Sistólica<input type="number" id="sys" min="1" max="300" required></label><label>Diastólica<input type="number" id="dia" min="1" max="200" required></label><label>Pulso<input type="number" id="pulse" min="1" max="250"></label><button class="primary">Añadir toma</button></form>
+    <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Tensión</th><th>Pulso</th><th></th></tr></thead><tbody id="bpTable"></tbody></table></div>
+  </section>
+
+  <section id="weightPage" class="page">
+    <h2>Seguimiento de peso</h2>
+    <form id="weightForm" class="form-row"><label>Fecha<input type="date" id="weightDate" required></label><label>Peso (kg)<input type="number" id="weightValue" min="0" max="500" step="0.1" required></label><button class="primary">Añadir peso</button></form>
+    <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Peso</th><th></th></tr></thead><tbody id="weightTable"></tbody></table></div>
+  </section>
+</main>
+<nav class="bottom" aria-label="Navegación principal">
+  <button data-page="calendarPage" class="active">📅<span>Calendario</span></button>
+  <button data-page="statsPage">📊<span>Estadísticas</span></button>
+  <button data-page="pressurePage">❤️<span>Tensión</span></button>
+  <button data-page="weightPage">⚖️<span>Peso</span></button>
+</nav>
+
+<dialog id="planDialog">
+  <div class="dialog-head"><h2>Cargar pauta médica</h2><button class="close" data-close aria-label="Cerrar">✕</button></div>
+  <p>Haz una fotografía de la hoja del Sacyl o elige una captura de pantalla. También puedes pegar el texto si lo prefieres.</p>
+  <div class="actions"><button id="takePhoto" class="secondary" type="button">📷 Hacer foto</button><button id="chooseImage" type="button">🖼️ Elegir imagen</button></div>
+  <input id="cameraFile" type="file" accept="image/*" capture="environment" hidden>
+  <input id="galleryFile" type="file" accept="image/*" hidden>
+  <p id="ocrStatus" class="hint" aria-live="polite">La fotografía se leerá para extraer fechas y dosis. Después podrás corregir cada fecha e indicación o añadir días manualmente. Revisa siempre el resultado.</p>
+  <img id="planImagePreview" alt="Imagen de la pauta seleccionada" hidden style="width:100%;max-height:230px;object-fit:contain;border:1px solid #dce6ef;border-radius:10px">
+  <label>Texto reconocido (puedes corregirlo)<textarea id="planText" rows="7" placeholder="Aquí aparecerá el texto leído de la hoja. También puedes pegarlo manualmente."></textarea></label>
+  <label>Fecha de control<input id="controlDate" type="date"></label>
+  <p class="hint">Podrás corregir las fechas y elegir entre dosis de Sintrom, HEParina o NO TOMAR. También podrás añadir días manualmente. No se guardará nada hasta que confirmes.</p>
+  <div id="planReview" class="plan-review" hidden></div>
+  <div class="actions"><button id="parsePlan" class="primary" type="button">Revisar fechas y dosis</button><button id="confirmPlan" class="primary" type="button" hidden>Confirmar y guardar pauta</button><button data-close>Cancelar</button></div>
+</dialog>
+<dialog id="viewDialog">
+  <div class="dialog-head"><h2 id="viewTitle">Pauta anterior</h2><button class="close" data-close aria-label="Cerrar">✕</button></div>
+  <div id="viewCalendar" class="calendar-view"></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body></html>

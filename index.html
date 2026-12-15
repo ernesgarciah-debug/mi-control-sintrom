@@ -9,7 +9,6 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <!-- Cargamos Tesseract.js para el OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body>
@@ -37,10 +36,43 @@
   <section id="statsPage" class="page">
     <h2>Estadísticas e historial</h2>
     <div class="subcard"><h3>Historial de pautas</h3><div class="table-wrap"><table><thead><tr><th>Periodo</th><th>INR</th><th>Media/sem.</th><th>Estado</th><th></th></tr></thead><tbody id="plansTable"></tbody></table></div></div>
-    <div class="subcard"><h3>Registrar INR</h3><form id="inrForm" class="form-row"><label>Fecha<input type="date" id="inrDate" required></label><label>Valor INR<input type="number" id="inrValue" min="0" max="20" step="0.1" required></label><button class="primary">Guardar INR</button></form></div>
     <div class="subcard"><h3>Evolución del INR</h3><p class="hint">Gráfica de tus valores registrados; no interpreta ni recomienda objetivos terapéuticos.</p><div id="inrChart" class="chart"></div></div>
     <div class="subcard"><h3>Copia de seguridad</h3><p class="hint">Guarda una copia de tus registros en un archivo. Puedes recuperarla desde este apartado.</p><div class="actions"><button id="exportData" class="primary">Descargar copia</button><button id="importBackup">Restaurar copia</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div></div>
     <div class="subcard"><h3>Recordatorios</h3><p class="hint">Dos avisos diarios mientras la aplicación esté abierta: a las 20:00 y a las 20:15. El navegador no garantiza avisos si la aplicación está cerrada.</p><label class="switch-label"><input type="checkbox" id="remindersEnabled"> Activar recordatorios</label><button id="notifyPermission" class="secondary">Permitir notificaciones</button><p id="notifyStatus" class="hint"></p></div>
+  </section>
+
+  <!-- NUEVA PÁGINA: INR -->
+  <section id="inrPage" class="page">
+    <h2>Control de INR</h2>
+    <div class="summary-grid">
+      <div class="summary-card"><span>Media INR</span><strong id="avgINR">—</strong></div>
+      <div class="summary-card"><span>Media pauta (mg/sem)</span><strong id="avgDose">—</strong></div>
+      <div class="summary-card"><span>Nº controles</span><strong id="countINR">—</strong></div>
+      <div class="summary-card"><span>Último INR</span><strong id="lastINR">—</strong></div>
+    </div>
+    <div class="subcard">
+      <h3>Registrar nuevo INR</h3>
+      <form id="inrForm" class="form-grid">
+        <label>Fecha<input type="date" id="inrDate" required></label>
+        <label>Valor INR<input type="number" id="inrValue" min="0" max="20" step="0.1" required></label>
+        <label>Pauta semanal (mg)<input type="number" id="inrDose" min="0" max="50" step="0.1" placeholder="Se propone la pauta actual"></label>
+        <button class="primary">Guardar INR</button>
+      </form>
+    </div>
+    <div class="subcard">
+      <h3>Historial de INR</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Fecha</th><th>INR</th><th>Pauta (mg/sem)</th><th>Estado</th><th></th></tr></thead>
+          <tbody id="inrTable"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="exportINR" class="secondary">Exportar a CSV</button>
+        <button id="importINR" class="secondary">📥 Importar datos de Excel</button>
+        <input id="excelFile" type="file" accept=".csv,.txt,.json" hidden>
+      </div>
+    </div>
   </section>
 
   <section id="pressurePage" class="page">
@@ -58,6 +90,7 @@
 <nav class="bottom" aria-label="Navegación principal">
   <button data-page="calendarPage" class="active">📅<span>Calendario</span></button>
   <button data-page="statsPage">📊<span>Estadísticas</span></button>
+  <button data-page="inrPage">🩸<span>INR</span></button>
   <button data-page="pressurePage">❤️<span>Tensión</span></button>
   <button data-page="weightPage">⚖️<span>Peso</span></button>
 </nav>
@@ -74,7 +107,7 @@
   <label>Fecha de control<input id="controlDate" type="date"></label>
   <p class="hint">Podrás corregir las fechas y elegir entre dosis de Sintrom, HEParina o NO TOMAR. También podrás añadir días manualmente. No se guardará nada hasta que confirmes.</p>
   <div id="planReview" class="plan-review" hidden></div>
-  <div class="actions"><button id="parsePlan" class="primary" type="button">Revisar fechas y dosis</button><button id="confirmPlan" class="primary" type="button" hidden>Confirmar y guardar pauta</button><button data-close>Cancelar</button></div>
+  <div class="actions"><button id="parsePlan" class="primary" type="button">Verificar fechas y dosis</button><button id="confirmPlan" class="primary" type="button" hidden>Confirmar y guardar pauta</button><button data-close>Cancelar</button></div>
 </dialog>
 <dialog id="viewDialog">
   <div class="dialog-head"><h2 id="viewTitle">Pauta anterior</h2><button class="close" data-close aria-label="Cerrar">✕</button></div>

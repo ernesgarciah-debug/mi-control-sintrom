@@ -108,6 +108,61 @@ function renderChart(){
     root.innerHTML=svg;
 }
 
+/* ====== LÓGICA DE INR ====== */
+
+function renderINR() {
+    const tbody = document.getElementById('inrTable');
+    const list = data.inr.slice().sort((a, b) => b.date.localeCompare(a.date));
+    tbody.innerHTML = list.map(x => {
+        const valor = Number(x.value);
+        const enRango = valor >= 2 && valor <= 3;
+        const claseINR = enRango ? 'inr-ok' : (valor < 2 ? 'inr-low' : 'inr-high');
+        const estado = enRango ? '✅ Bien' : '⚠️ Revisar';
+        return `<tr>
+            <td>${fmt(x.date)}</td>
+            <td class="${claseINR}">${valor.toFixed(1)}</td>
+            <td>${x.dose ? Number(x.dose).toFixed(1) : '—'}</td>
+            <td class="${enRango ? 'status-ok' : 'status-ko'}">${estado}</td>
+            <td><button class="delete" data-id="${safe(x.id)}">🗑️</button></td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.delete').forEach(b => b.onclick = () => {
+        data.inr = data.inr.filter(x => x.id !== b.dataset.id);
+        save();
+        renderINR();
+        renderChart();
+        renderPlans();
+    });
+
+    const n = data.inr.length;
+    document.getElementById('countINR').textContent = n > 0 ? n : '—';
+    if (n > 0) {
+        const mediaINR = data.inr.reduce((a, x) => a + Number(x.value), 0) / n;
+        document.getElementById('avgINR').textContent = mediaINR.toFixed(2);
+        const conDosis = data.inr.filter(x => x.dose && !isNaN(Number(x.dose)));
+        if (conDosis.length > 0) {
+            const mediaDosis = conDosis.reduce((a, x) => a + Number(x.dose), 0) / conDosis.length;
+            document.getElementById('avgDose').textContent = mediaDosis.toFixed(1);
+        } else {
+            document.getElementById('avgDose').textContent = '—';
+        }
+        const ultimo = data.inr.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+        document.getElementById('lastINR').textContent = Number(ultimo.value).toFixed(1);
+    } else {
+        document.getElementById('avgINR').textContent = '—';
+        document.getElementById('avgDose').textContent = '—';
+        document.getElementById('lastINR').textContent = '—';
+    }
+}
+
+function pautaSemanalActual() {
+    const p = current();
+    if (!p || !p.days?.length) return '';
+    const suma = p.days.reduce((a, x) => a + doseValue(x.dose), 0);
+    return (suma * 7 / (4 * p.days.length)).toFixed(1);
+}
+
 function renderBP(){
     const body=document.getElementById('bpTable');
     body.innerHTML=data.bp.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${fmt(x.date)}</td><td>${safe(x.sys)}/${safe(x.dia)}</td><td>${safe(x.pulse||'—')}</td><td><button class="delete" data-id="${safe(x.id)}">🗑️</button></td></tr>`).join('');
@@ -122,7 +177,7 @@ function renderWeights(){
 
 function render(){
     document.getElementById('patient').textContent=data.patient;
-    renderCalendar();renderPlans();renderBP();renderWeights();renderChart();renderGuide();
+    renderCalendar();renderPlans();renderBP();renderWeights();renderChart();renderGuide();renderINR();
     document.getElementById('remindersEnabled').checked=!!data.settings.remindersEnabled;
     updateNotifyStatus();
 }
@@ -143,6 +198,13 @@ document.querySelectorAll('.bottom button').forEach(b=>b.onclick=()=>{
     document.getElementById(b.dataset.page).classList.add('active');
     if(b.dataset.page==='pressurePage')document.getElementById('bpDate').value=today();
     if(b.dataset.page==='weightPage')document.getElementById('weightDate').value=today();
+    if(b.dataset.page==='inrPage') {
+        document.getElementById('inrDate').value = today();
+        const pautaSugerida = pautaSemanalActual();
+        const campoDosis = document.getElementById('inrDose');
+        if (pautaSugerida && !campoDosis.value) campoDosis.placeholder = `Se propone: ${pautaSugerida}`;
+        renderINR();
+    }
 });
 
 document.getElementById('prevMonth').onclick=()=>{viewMonth=new Date(viewMonth.getFullYear(),viewMonth.getMonth()-1,1);renderCalendar()};
@@ -305,7 +367,6 @@ function showPlanReview(days){
         drawRows();box.querySelector('#manualDate').value='';
     };
 
-    // Botón para rellenar los días que falten entre la primera y la última fecha
     const btnRellenar = document.createElement('button');
     btnRellenar.type = 'button';
     btnRellenar.textContent = 'Rellenar días que falten';
@@ -408,9 +469,24 @@ document.getElementById('confirmPlan').onclick = () => {
 
 document.getElementById('inrForm').onsubmit=e=>{
     e.preventDefault();
-    const p=current();
-    data.inr.push({id:uid(),planId:p?.id||null,date:document.getElementById('inrDate').value,value:document.getElementById('inrValue').value});
-    save();e.target.reset();document.getElementById('inrDate').value=today();renderPlans();renderChart();toast('Resultado INR guardado');
+    const fecha = document.getElementById('inrDate').value;
+    const valor = document.getElementById('inrValue').value;
+    const dosis = document.getElementById('inrDose').value;
+    const p = current();
+    data.inr.push({
+        id: uid(),
+        planId: p?.id || null,
+        date: fecha,
+        value: valor,
+        dose: dosis || null
+    });
+    save();
+    e.target.reset();
+    document.getElementById('inrDate').value = today();
+    renderINR();
+    renderChart();
+    renderPlans();
+    toast('Resultado INR guardado');
 };
 
 document.getElementById('bpForm').onsubmit=e=>{
@@ -428,6 +504,111 @@ document.getElementById('weightForm').onsubmit=e=>{
 document.getElementById('exportData').onclick=()=>{
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=`copia-mi-control-sintrom-${today()}.json`;a.click();URL.revokeObjectURL(url);toast('Copia de seguridad descargada');
+};
+
+document.getElementById('exportINR').onclick=()=>{
+    const rows = data.inr.slice().sort((a,b)=>a.date.localeCompare(b.date));
+    let csv = 'Fecha;INR;Pauta (mg/sem);Estado\n';
+    rows.forEach(x => {
+        const enRango = Number(x.value) >= 2 && Number(x.value) <= 3;
+        csv += `${x.date};${Number(x.value).toFixed(1)};${x.dose || ''};${enRango ? 'Bien' : 'Revisar'}\n`;
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `historial-inr-${today()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Historial exportado a CSV');
+};
+
+/* ====== IMPORTAR DATOS DE EXCEL ====== */
+
+function importarDatosExcel(texto) {
+    const lineas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let importados = 0;
+
+    for (const linea of lineas) {
+        if (!/\d/.test(linea)) continue;
+
+        let fechaStr = null;
+
+        let m = linea.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+        if (m) {
+            let dd = m[1].padStart(2, '0');
+            let mm = m[2].padStart(2, '0');
+            let yyyy = m[3];
+            if (yyyy.length === 2) yyyy = '20' + yyyy;
+            fechaStr = `${yyyy}-${mm}-${dd}`;
+        } else {
+            m = linea.match(/(\d{4})-(\d{2})-(\d{2})/);
+            if (m) fechaStr = `${m[1]}-${m[2]}-${m[3]}`;
+        }
+
+        if (!fechaStr) continue;
+
+        const d = new Date(fechaStr + 'T12:00:00');
+        if (isNaN(d.getTime())) continue;
+
+        const lineaSinFecha = linea.replace(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/, '').replace(/(\d{4})-(\d{2})-(\d{2})/, '');
+
+        const numeros = lineaSinFecha.match(/\d+[.,]?\d*/g);
+        if (!numeros || numeros.length < 1) continue;
+
+        const nums = numeros.map(n => parseFloat(n.replace(',', '.'))).filter(n => !isNaN(n));
+        if (nums.length === 0) continue;
+
+        let inrVal = null;
+        let dosisVal = null;
+
+        for (const n of nums) {
+            if (inrVal === null && n > 0 && n <= 15) {
+                inrVal = n;
+            } else if (inrVal !== null && dosisVal === null && n >= 0 && n <= 50) {
+                dosisVal = n;
+            }
+        }
+
+        if (inrVal === null) continue;
+
+        const existe = data.inr.some(x => x.date === fechaStr && Math.abs(Number(x.value) - inrVal) < 0.01);
+        if (!existe) {
+            data.inr.push({
+                id: uid(),
+                planId: null,
+                date: fechaStr,
+                value: inrVal.toFixed(1),
+                dose: dosisVal !== null ? dosisVal.toFixed(1) : null
+            });
+            importados++;
+        }
+    }
+
+    if (importados > 0) {
+        save();
+        renderINR();
+        renderChart();
+        renderPlans();
+        toast(`Se han importado ${importados} registros de INR.`);
+    } else {
+        toast('No se han detectado datos válidos para importar. Revisa que el archivo tenga fechas e INR.');
+    }
+}
+
+document.getElementById('importINR').onclick = () => document.getElementById('excelFile').click();
+
+document.getElementById('excelFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+        const texto = await file.text();
+        importarDatosExcel(texto);
+    } catch (error) {
+        console.error(error);
+        toast('Error al leer el archivo.');
+    }
+    e.target.value = '';
 };
 
 document.getElementById('importBackup').onclick=()=>document.getElementById('backupFile').click();

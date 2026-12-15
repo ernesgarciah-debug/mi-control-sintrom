@@ -1,4 +1,4 @@
-const CACHE='mi-sintrom-v8';
+const CACHE='mi-sintrom-v9';
 const FILES=['./','./index.html','./style.css','./app.js','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png','./assets/dose-quarter.jpg','./assets/dose-half.jpg','./assets/dose-threequarters.jpg','./assets/dose-whole.jpg','./assets/heparina.jpg','./assets/no-tomar.jpg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('mi-sintrom-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

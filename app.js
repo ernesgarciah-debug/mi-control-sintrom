@@ -18,10 +18,12 @@ function toast(s){const el=document.getElementById('toast');el.textContent=s;el.
 function monthName(d){return d.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}
 
 const doseAssets={'1/4':'assets/dose-quarter.jpg','1/2':'assets/dose-half.jpg','3/4':'assets/dose-threequarters.jpg','1':'assets/dose-whole.jpg'};
+
 function doseVisual(dose,taken=false){
     if(dose==='heparina')return '<img class="dose-photo special-dose" src="./assets/heparina.jpg" alt="Heparina">';
     if(dose==='no-tomar')return '<img class="dose-photo special-dose" src="./assets/no-tomar.jpg" alt="No tomar">';
     if(dose==='0')return '<div class="zero-pill" aria-label="Sin dosis">×</div>';
+    if(dose==='revisar')return '<div class="zero-pill" aria-label="Verificar" style="color:#e74c3c;font-size:1.2rem;border-color:#e74c3c">⚠</div>';
     return `<img class="dose-photo" src="./${doseAssets[dose]||doseAssets['1']}" alt="Comprimido: ${safe(dose)}" ${taken?'':'loading="lazy"'}>`;
 }
 
@@ -29,8 +31,8 @@ function cellHTML(day,plan,interactive=true){
     const dose=day.dose||'0',taken=!!day.taken,control=day.date===plan.controlDate;
     const dateObj=new Date(day.date+'T12:00:00');
     const dateLabel=dateObj.toLocaleDateString('es-ES',{day:'numeric',month:'short'});
-    const label=dose==='heparina'?'HEPARINA':dose==='no-tomar'?'NO TOMAR':dose==='0'?'Nada':safe(dose);
-    return `<div class="calendar-cell ${day.date===today()?'today':''} ${taken?'taken':''} ${dose==='0'||dose==='no-tomar'?'zero':''} ${dose==='heparina'?'heparin-day':''}" ${interactive?`data-day="${day.date}" role="button" tabindex="0" aria-label="${fmt(day.date)}, ${label}"`:''}>${doseVisual(dose,taken)}${taken?'<span class="taken-mark">✓ TOMADO</span>':''}<div class="date-label">${dateLabel}</div>${control?'<div class="control">CONTROL</div>':''}<div class="dose-label">${label}</div></div>`;
+    const label=dose==='heparina'?'HEPARINA':dose==='no-tomar'?'NO TOMAR':dose==='0'?'Nada':dose==='revisar'?'VERIFICAR':safe(dose);
+    return `<div class="calendar-cell ${day.date===today()?'today':''} ${taken?'taken':''} ${dose==='0'||dose==='no-tomar'?'zero':''} ${dose==='heparina'?'heparin-day':''}" ${interactive?`data-day="${day.date}" role="button" tabindex="0" aria-label="${fmt(day.date)}, ${label}"`:''}>${doseVisual(dose,taken)}<div class="date-label">${dateLabel}</div>${control?'<div class="control">CONTROL</div>':''}<div class="dose-label">${label}</div></div>`;
 }
 
 function renderCalendar(){
@@ -54,8 +56,15 @@ function renderCalendar(){
 }
 
 function renderGuide(){
-    const items=[['1/4','Un cuarto','dose-quarter.jpg'],['1/2','Media','dose-half.jpg'],['3/4','Tres cuartos','dose-threequarters.jpg'],['4/4','Entera','dose-whole.jpg']];
-    document.getElementById('doseGuide').innerHTML=items.map(([v,t,img])=>`<article><img src="./assets/${img}" alt="Fotografía de la porción ${v}"><strong>${v}</strong><small>${t}</small></article>`).join('');
+    const items=[
+        ['1/4','Un cuarto','dose-quarter.jpg'],
+        ['1/2','Media','dose-half.jpg'],
+        ['3/4','Tres cuartos','dose-threequarters.jpg'],
+        ['4/4','Entera','dose-whole.jpg'],
+        ['NO TOMAR','No tomar','no-tomar.jpg'],
+        ['HEPARINA','Heparina','heparina.jpg']
+    ];
+    document.getElementById('doseGuide').innerHTML=items.map(([v,t,img])=>`<article><img src="./assets/${img}" alt="Fotografía: ${t}"><strong>${v}</strong><small>${t}</small></article>`).join('');
 }
 
 function renderPlans(){
@@ -160,7 +169,7 @@ async function processImage(file) {
     const ocrStatus = document.getElementById('ocrStatus');
     const preview = document.getElementById('planImagePreview');
     const textArea = document.getElementById('planText');
-    
+
     ocrStatus.innerText = "Cargando imagen y preparando el lector...";
     preview.src = URL.createObjectURL(file);
     preview.hidden = false;
@@ -175,7 +184,7 @@ async function processImage(file) {
                 }
             }}
         );
-        ocrStatus.innerText = "¡Lectura completada! Revisa el texto abajo y pulsa 'Revisar fechas y dosis'.";
+        ocrStatus.innerText = "¡Lectura completada! Revisa el texto abajo y pulsa 'Verificar fechas y dosis'.";
         textArea.value = result.data.text;
     } catch (error) {
         console.error(error);
@@ -187,43 +196,89 @@ document.getElementById('cameraFile').onchange = (e) => processImage(e.target.fi
 document.getElementById('galleryFile').onchange = (e) => processImage(e.target.files[0]);
 
 function extractPlanDays(raw){
-    const text = raw.replace(/\s+/g, ' ').trim();
-    const dateRe = /\b(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\b/g;
-    const found = [...text.matchAll(dateRe)];
+    const lineas = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const days = [];
+    const dateRe = /\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/g;
 
-    for (let i = 0; i < found.length; i++) {
-        const m = found[i];
-        const [dd, mm, yyyy] = m[1].split(/[\/.-]/);
-        const date = `${yyyy}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`;
-        
-        const start = Math.max(0, m.index - 50);
-        const end = Math.min(text.length, m.index + m[0].length + 50);
-        const segment = text.slice(start, end).toLowerCase();
+    function normalizarDosis(d) {
+        const t = d.toLowerCase().trim();
+        if (/no\s*to[mn]ar|no\s*sintrom|nada/.test(t)) return 'no-tomar';
+        if (/heparina|heparin|inyecci/.test(t)) return 'heparina';
+        if (/tres\s*cuartos|3\s*[\/\-.]\s*4/.test(t)) return '3/4';
+        if (/un\s*cuarto|1\s*[\/\-.]\s*4/.test(t)) return '1/4';
+        if (/media|1\s*[\/\-.]\s*2/.test(t)) return '1/2';
+        if (/entera|completa|4\s*[\/\-.]\s*4|\b1\b/.test(t)) return '1';
+        if (/\b0\b/.test(t)) return '0';
+        return 'revisar';
+    }
 
-        let dose = '1/2'; // Dosis por defecto si no encontramos nada
-
-        if (/no\s+tomar|no\s+tom[eé]r|no\s+sintrom/.test(segment)) {
-            dose = 'no-tomar';
-        } else if (/heparina|heparin/.test(segment)) {
-            dose = 'heparina';
-        } else {
-            const dm = segment.match(/\b(1\/4|1\/2|3\/4|4\/4|1|0)\b/);
-            if (dm) {
-                dose = dm[1] === '4/4' ? '1' : dm[1];
+    const fechasConInfo = [];
+    let m;
+    for (let i = 0; i < lineas.length; i++) {
+        const linea = lineas[i];
+        dateRe.lastIndex = 0;
+        while ((m = dateRe.exec(linea)) !== null) {
+            const dd = m[1].padStart(2, '0');
+            const mm = m[2].padStart(2, '0');
+            const yyyy = m[3];
+            const date = `${yyyy}-${mm}-${dd}`;
+            const d = new Date(date + 'T12:00:00');
+            if (!isNaN(d.getTime()) && localDate(d) === date) {
+                fechasConInfo.push({ date, lineaIdx: i, colPos: m.index });
             }
         }
-        
-        const d = new Date(date + 'T12:00:00');
-        if (!isNaN(d.getTime()) && localDate(d) === date) {
-            days.push({ date, dose, taken: false });
-        }
     }
-    
+
+    const doseOnlyRe = /^(?:\s*(?:1\/4|1\/2|3\/4|4\/4|1|0|no\s*to[mn]ar|no\s*sintrom|nada|heparina|heparin|inyecci[oó]n|tres\s*cuartos|un\s*cuarto|media(?:\s*pastilla)?|entera|completa)\s*)+$/i;
+
+    for (const f of fechasConInfo) {
+        let dosis = 'revisar';
+
+        const lineaMisma = lineas[f.lineaIdx];
+        const fragmentoMisma = lineaMisma.slice(f.colPos + 10);
+        const dmMisma = fragmentoMisma.match(/(no\s*to[mn]ar|no\s*sintrom|nada|heparina|heparin|inyecci[oó]n|tres\s*cuartos|un\s*cuarto|media\s*pastilla|media|entera|completa|3\s*[\/\-.]\s*4|1\s*[\/\-.]\s*4|1\s*[\/\-.]\s*2|4\s*[\/\-.]\s*4|\b1\b|\b0\b)/i);
+        if (dmMisma) {
+            dosis = normalizarDosis(dmMisma[0]);
+        }
+
+        if (dosis === 'revisar') {
+            for (let j = f.lineaIdx + 1; j < lineas.length; j++) {
+                const sig = lineas[j];
+                dateRe.lastIndex = 0;
+                if (dateRe.test(sig)) break;
+
+                if (doseOnlyRe.test(sig)) {
+                    const dosisEnLinea = [];
+                    let dm;
+                    const doseRe = /(no\s*to[mn]ar|no\s*sintrom|nada|heparina|heparin|inyecci[oó]n|tres\s*cuartos|un\s*cuarto|media\s*pastilla|media|entera|completa|3\s*[\/\-.]\s*4|1\s*[\/\-.]\s*4|1\s*[\/\-.]\s*2|4\s*[\/\-.]\s*4|\b1\b|\b0\b)/gi;
+                    while ((dm = doseRe.exec(sig)) !== null) {
+                        dosisEnLinea.push({ dosis: dm[0], pos: dm.index });
+                    }
+
+                    if (dosisEnLinea.length > 0) {
+                        let mejor = dosisEnLinea[0];
+                        let minDist = Math.abs(mejor.pos - f.colPos);
+                        for (const d of dosisEnLinea) {
+                            const dist = Math.abs(d.pos - f.colPos);
+                            if (dist < minDist) {
+                                minDist = dist;
+                                mejor = d;
+                            }
+                        }
+                        dosis = normalizarDosis(mejor.dosis);
+                    }
+                    break;
+                }
+            }
+        }
+
+        days.push({ date: f.date, dose: dosis, taken: false });
+    }
+
     return [...new Map(days.map(x => [x.date, x])).values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-const doseOptions=[['revisar','⚠ Revisar'],['1/4','1/4'],['1/2','1/2'],['3/4','3/4'],['1','Entera'],['heparina','HEPARINA'],['no-tomar','NO TOMAR']];
+const doseOptions=[['revisar','⚠ Verificar'],['1/4','1/4'],['1/2','1/2'],['3/4','3/4'],['1','Entera'],['heparina','HEPARINA'],['no-tomar','NO TOMAR']];
 
 function doseSelect(value,index){
     return `<select class="review-dose" data-dose-index="${index}">${doseOptions.map(([v,t])=>`<option value="${v}" ${value===v?'selected':''}>${t}</option>`).join('')}</select>`;
@@ -232,7 +287,7 @@ function doseSelect(value,index){
 function showPlanReview(days){
     pendingPlanDays=days;
     const box=document.getElementById('planReview');
-    box.innerHTML='<strong>Revisa y corrige cada día antes de guardar:</strong><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Indicación</th><th></th></tr></thead><tbody id="reviewRows"></tbody></table></div><div class="manual-add"><label>Añadir día manualmente<input id="manualDate" type="date"></label><label>Indicación<select id="manualDose">'+doseOptions.filter(x=>x[0]!=='revisar').map(([v,t])=>`<option value="${v}">${t}</option>`).join('')+'</select></label><button id="addManualDay" type="button">Añadir día</button></div><p class="hint">Puedes cambiar la fecha, la dosis o el tipo de indicación. Si una fila pone «Revisar», no se podrá guardar hasta que la corrijas.</p>';
+    box.innerHTML='<strong>Revisa y corrige cada día antes de guardar:</strong><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Indicación</th><th></th></tr></thead><tbody id="reviewRows"></tbody></table></div><div class="manual-add"><label>Añadir día manualmente<input id="manualDate" type="date"></label><label>Indicación<select id="manualDose">'+doseOptions.filter(x=>x[0]!=='revisar').map(([v,t])=>`<option value="${v}">${t}</option>`).join('')+'</select></label><button id="addManualDay" type="button">Añadir día</button></div><p class="hint">Puedes cambiar la fecha, la dosis o el tipo de indicación. Si una fila pone «Verificar», no se podrá guardar hasta que la corrijas.</p>';
     const rows=box.querySelector('#reviewRows');
     function drawRows(){
         rows.innerHTML=pendingPlanDays.map((x,i)=>`<tr><td><input type="date" class="review-date" data-date-index="${i}" value="${x.date}"></td><td>${doseSelect(x.dose,i)}</td><td><button type="button" class="delete review-delete" data-delete-index="${i}" aria-label="Eliminar día">✕</button></td></tr>`).join('');
@@ -249,6 +304,41 @@ function showPlanReview(days){
         pendingPlanDays.sort((a,b)=>a.date.localeCompare(b.date));
         drawRows();box.querySelector('#manualDate').value='';
     };
+
+    // Botón para rellenar los días que falten entre la primera y la última fecha
+    const btnRellenar = document.createElement('button');
+    btnRellenar.type = 'button';
+    btnRellenar.textContent = 'Rellenar días que falten';
+    btnRellenar.style.cssText = 'background:#eaf3fb;color:#185b98;margin-top:8px;';
+    btnRellenar.onclick = () => {
+        if (pendingPlanDays.length < 2) {
+            toast('Necesitas al menos dos fechas para rellenar los días intermedios.');
+            return;
+        }
+        pendingPlanDays.sort((a, b) => a.date.localeCompare(b.date));
+        const primera = new Date(pendingPlanDays[0].date + 'T12:00:00');
+        const ultima = new Date(pendingPlanDays[pendingPlanDays.length - 1].date + 'T12:00:00');
+        const fechasExistentes = new Set(pendingPlanDays.map(d => d.date));
+        let actual = new Date(primera);
+        let añadidos = 0;
+        while (actual <= ultima) {
+            const fechaStr = localDate(actual);
+            if (!fechasExistentes.has(fechaStr)) {
+                pendingPlanDays.push({ date: fechaStr, dose: 'revisar', taken: false });
+                añadidos++;
+            }
+            actual.setDate(actual.getDate() + 1);
+        }
+        pendingPlanDays.sort((a, b) => a.date.localeCompare(b.date));
+        drawRows();
+        if (añadidos > 0) {
+            toast(`Se han añadido ${añadidos} día(s) que faltaban. Revísalos y corrígelos.`);
+        } else {
+            toast('No faltaba ningún día.');
+        }
+    };
+    box.querySelector('.manual-add').appendChild(btnRellenar);
+
     box.hidden=false;
     document.getElementById('confirmPlan').hidden=false;
 }
@@ -266,13 +356,19 @@ document.getElementById('confirmPlan').onclick = () => {
         alert('No hay días en la lista. Añade o reconoce al menos uno.');
         return;
     }
-    
+
     const diasSinFecha = pendingPlanDays.filter(x => !x.date);
     if (diasSinFecha.length > 0) {
         alert('Hay días sin fecha. Por favor, asígnales una fecha o elimínalos antes de guardar.');
         return;
     }
-    
+
+    const diasSinRevisar = pendingPlanDays.filter(x => x.dose === 'revisar');
+    if (diasSinRevisar.length > 0) {
+        alert('Hay ' + diasSinRevisar.length + ' día(s) marcados como "Verificar". Por favor, corrígelos antes de guardar.');
+        return;
+    }
+
     pendingPlanDays.sort((a, b) => a.date.localeCompare(b.date));
     if (new Set(pendingPlanDays.map(x => x.date)).size !== pendingPlanDays.length) {
         alert('Hay fechas repetidas. Por favor, corrígelas antes de guardar.');
@@ -294,14 +390,14 @@ document.getElementById('confirmPlan').onclick = () => {
             controlDate: c
         });
         save();
-        
+
         planDialog.close();
         document.getElementById('planText').value = '';
         document.getElementById('planReview').hidden = true;
         document.getElementById('confirmPlan').hidden = true;
         document.getElementById('planImagePreview').hidden = true;
         pendingPlanDays = [];
-        
+
         viewMonth = new Date(data.plans.at(-1).days[0].date + 'T12:00:00');
         render();
         alert('¡Pauta guardada correctamente!');

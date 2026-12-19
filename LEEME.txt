@@ -17,8 +17,33 @@ IMPORTANTE
 
 
 VERSION 7 - MEJORAS
-- Añadidas las imágenes facilitadas para HEParina y NO TOMAR.
+- Añadidas las imágenes facilitadas para heparina y NO TOMAR.
 - La revisión de pauta permite corregir fechas e indicaciones detectadas por OCR.
-- Se pueden añadir días manualmente y elegir dosis, HEParina o NO TOMAR.
+- Se pueden añadir días manualmente y elegir dosis, heparina o NO TOMAR.
 - No se permite guardar filas sin revisar o con fechas duplicadas.
 - Los datos siguen guardándose localmente en el dispositivo. Haz una copia de seguridad antes de actualizar.
+
+
+VERSION 8 - CORRECCIÓN DEL RECONOCIMIENTO DE PAUTAS
+- El lector analiza cada fotografía en dos modalidades: imagen ampliada original y versión con contraste mejorado.
+- Se comparan ambas lecturas y se selecciona la que ofrece el mejor resultado combinado de confianza y detección de fechas/dosis.
+- Se corrige el cálculo de la posición de la dosis después de la fecha, que podía fallar cuando el día o el mes tenían un solo dígito.
+- Se mejora la interpretación de fracciones y de indicaciones escritas en la línea siguiente.
+- Si una línea contiene varias dosis o no hay una asociación inequívoca, se deja como VERIFICAR en vez de asignar una dosis por aproximación.
+- Se actualiza la caché de la aplicación para que el navegador descargue esta versión.
+
+RECOMENDACIÓN IMPORTANTE
+Después de sustituir los archivos en el alojamiento, abre la aplicación y prueba la lectura con una fotografía de una pauta real. Comprueba cuidadosamente todas las fechas y dosis antes de guardar. Esta mejora reduce errores de lectura, pero ningún OCR garantiza una interpretación médica perfecta.
+
+
+VERSION 9 - CORRECCIÓN DE LA LECTURA DE PAUTAS EN CALENDARIO
+- La causa principal del fallo era que la pauta en forma de calendario (una fila de fechas y debajo la fila de dosis) no se emparejaba: las dosis quedaban sin asignar o se asignaban a otro día. Ahora cada fila de fechas se empareja con su fila de dosis en el mismo orden, y también se reconoce la lectura en la que las fechas y las dosis aparecen en bloques separados.
+- La fotografía se lee ahora en cuatro pasadas complementarias (contraste, sin los iconos azules de las porciones, e imagen original) y los resultados se combinan, en vez de quedarse con una sola lectura y descartar las demás. Así se recuperan días que solo una de las pasadas consigue leer.
+- El modo de segmentación del OCR se aplica ahora correctamente sobre el lector; antes se pasaba de una forma que la librería ignoraba.
+- Las fotos grandes ya no se amplían al doble: se reducen a un tamaño adecuado para el reconocimiento, y se respeta la orientación de la foto.
+- Si entre la primera y la última fecha falta algún día, se añade automáticamente a la revisión marcado como VERIFICAR, con un aviso, para que ningún día pase desapercibido. No se inventa ninguna dosis: hay que comprobarla en la hoja o eliminar el día si no forma parte de la pauta.
+- Si las lecturas discrepan en una dosis y no hay mayoría clara, esa dosis queda como VERIFICAR en vez de elegir una al azar.
+- Se actualiza la caché de la aplicación (v10) para que el navegador descargue esta versión.
+
+RECOMENDACIÓN IMPORTANTE
+Después de sustituir los archivos en el alojamiento, abre la aplicación y prueba la lectura con la fotografía de la pauta. Comprueba cuidadosamente todas las fechas y dosis con la hoja antes de guardar: esta corrección arregla el emparejamiento de fechas y dosis, pero ningún OCR garantiza una interpretación médica perfecta.

@@ -78,12 +78,27 @@
   <section id="pressurePage" class="page">
     <h2>Seguimiento de tensión</h2>
     <form id="bpForm" class="form-grid"><label>Fecha<input type="date" id="bpDate" required></label><label>Sistólica<input type="number" id="sys" min="1" max="300" required></label><label>Diastólica<input type="number" id="dia" min="1" max="200" required></label><label>Pulso<input type="number" id="pulse" min="1" max="250"></label><button class="primary">Añadir toma</button></form>
+    <h3 class="summary-heading">Media general (todas las tomas)</h3>
+    <div class="summary-grid summary-grid-3" aria-label="Media general de tensión">
+      <div class="summary-card"><span>Media sistólica</span><strong id="avgSys">—</strong><small>mmHg</small></div>
+      <div class="summary-card"><span>Media diastólica</span><strong id="avgDia">—</strong><small>mmHg</small></div>
+      <div class="summary-card"><span>Total de muestras</span><strong id="bpCount">0</strong><small>registros</small></div>
+    </div>
+    <h3 class="summary-heading">Media de las 3 últimas tomas</h3>
+    <div class="summary-grid summary-grid-2" aria-label="Media de las tres últimas tomas">
+      <div class="summary-card"><span>Media sistólica · últimas 3</span><strong id="avgSysLast3">—</strong><small>mmHg</small></div>
+      <div class="summary-card"><span>Media diastólica · últimas 3</span><strong id="avgDiaLast3">—</strong><small>mmHg</small></div>
+    </div>
     <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Tensión</th><th>Pulso</th><th></th></tr></thead><tbody id="bpTable"></tbody></table></div>
   </section>
 
   <section id="weightPage" class="page">
     <h2>Seguimiento de peso</h2>
     <form id="weightForm" class="form-row"><label>Fecha<input type="date" id="weightDate" required></label><label>Peso (kg)<input type="number" id="weightValue" min="0" max="500" step="0.1" required></label><button class="primary">Añadir peso</button></form>
+    <div class="summary-grid" aria-label="Resumen de peso">
+      <div class="summary-card"><span>Peso medio</span><strong id="avgWeight">—</strong><small>kg</small></div>
+      <div class="summary-card"><span>Total de muestras</span><strong id="weightCount">0</strong><small>registros</small></div>
+    </div>
     <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Peso</th><th></th></tr></thead><tbody id="weightTable"></tbody></table></div>
   </section>
 </main>
@@ -105,7 +120,7 @@
   <img id="planImagePreview" alt="Imagen de la pauta seleccionada" hidden style="width:100%;max-height:230px;object-fit:contain;border:1px solid #dce6ef;border-radius:10px">
   <label>Texto reconocido (puedes corregirlo)<textarea id="planText" rows="7" placeholder="Aquí aparecerá el texto leído de la hoja. También puedes pegarlo manualmente."></textarea></label>
   <label>Fecha de control<input id="controlDate" type="date"></label>
-  <p class="hint">Podrás corregir las fechas y elegir entre dosis de Sintrom, heparina o NO TOMAR. También podrás añadir días manualmente. No se guardará nada hasta que confirmes.</p>
+  <p class="hint">Podrás corregir las fechas y elegir entre dosis de Sintrom, HEParina o NO TOMAR. También podrás añadir días manualmente. No se guardará nada hasta que confirmes.</p>
   <div id="planReview" class="plan-review" hidden></div>
   <div class="actions"><button id="parsePlan" class="primary" type="button">Verificar fechas y dosis</button><button id="confirmPlan" class="primary" type="button" hidden>Confirmar y guardar pauta</button><button data-close>Cancelar</button></div>
 </dialog>

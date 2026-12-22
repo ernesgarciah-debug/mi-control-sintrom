@@ -1,7 +1,8 @@
 # Mi Control Sintrom
 
 Aplicación web instalable para consultar y registrar la pauta prescrita, el INR,
-la tensión arterial y el peso.
+la tensión arterial y el peso. Incluye la media general y de las tres últimas
+tomas de tensión, además del peso medio y el número de registros.
 
 ## Instalar en Android
 

@@ -63,3 +63,11 @@ dialog{border:0;border-radius:18px;width:min(92vw,600px);padding:20px;box-shadow
 #inrTable td.inr-ok{color:#159447;font-weight:700}
 #inrTable td.status-ok{color:#159447;font-weight:700}
 #inrTable td.status-ko{color:#e74c3c;font-weight:700}
+/* Resúmenes de tensión y peso */
+.summary-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.summary-card small{display:block;color:var(--muted);font-size:.72rem;margin-top:2px}
+@media(max-width:430px){.summary-grid{gap:7px}.summary-card{padding:10px 5px}.summary-card span{font-size:.7rem}.summary-card strong{font-size:1.28rem}.summary-grid-3 .summary-card strong{font-size:1.18rem}}
+
+/* Resumen separado para media general y últimas tres tomas */
+.summary-heading{font-size:.92rem;color:#425a70;margin:14px 2px 7px}
+.summary-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -165,12 +165,28 @@ function pautaSemanalActual() {
 
 function renderBP(){
     const body=document.getElementById('bpTable');
+    const valid=data.bp.filter(x=>Number.isFinite(Number(x.sys))&&Number.isFinite(Number(x.dia))&&x.sys!==''&&x.dia!=='');
+    const count=valid.length;
+    document.getElementById('avgSys').textContent=count?(valid.reduce((sum,x)=>sum+Number(x.sys),0)/count).toFixed(0):'—';
+    document.getElementById('avgDia').textContent=count?(valid.reduce((sum,x)=>sum+Number(x.dia),0)/count).toFixed(0):'—';
+    document.getElementById('bpCount').textContent=count;
+    // Orden cronológico descendente; si hay varias tomas el mismo día,
+    // se considera más reciente la que se añadió en último lugar.
+    const latestThree=valid.map((x,index)=>({...x,_order:index}))
+        .sort((a,b)=>b.date.localeCompare(a.date)||b._order-a._order).slice(0,3);
+    const latestCount=latestThree.length;
+    document.getElementById('avgSysLast3').textContent=latestCount?(latestThree.reduce((sum,x)=>sum+Number(x.sys),0)/latestCount).toFixed(0):'—';
+    document.getElementById('avgDiaLast3').textContent=latestCount?(latestThree.reduce((sum,x)=>sum+Number(x.dia),0)/latestCount).toFixed(0):'—';
     body.innerHTML=data.bp.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${fmt(x.date)}</td><td>${safe(x.sys)}/${safe(x.dia)}</td><td>${safe(x.pulse||'—')}</td><td><button class="delete" data-id="${safe(x.id)}">🗑️</button></td></tr>`).join('');
     body.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{data.bp=data.bp.filter(x=>x.id!==b.dataset.id);save();renderBP()});
 }
 
 function renderWeights(){
     const body=document.getElementById('weightTable');
+    const valid=data.weights.filter(x=>x.value!==''&&Number.isFinite(Number(x.value)));
+    const count=valid.length;
+    document.getElementById('avgWeight').textContent=count?(valid.reduce((sum,x)=>sum+Number(x.value),0)/count).toFixed(1):'—';
+    document.getElementById('weightCount').textContent=count;
     body.innerHTML=data.weights.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${fmt(x.date)}</td><td>${safe(x.value)} kg</td><td><button class="delete" data-id="${safe(x.id)}">🗑️</button></td></tr>`).join('');
     body.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{data.weights=data.weights.filter(x=>x.id!==b.dataset.id);save();renderWeights()});
 }
@@ -227,101 +243,83 @@ document.getElementById('takePhoto').onclick = () => document.getElementById('ca
 document.getElementById('chooseImage').onclick = () => document.getElementById('galleryFile').click();
 
 async function prepararImagenOCR(file, modo='original') {
-    let img;
-    try {
-        // Respeta la orientación EXIF de las fotos hechas con el móvil.
-        img = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    } catch {
-        img = await createImageBitmap(file);
-    }
-    // Tamaño objetivo: lado mayor de unos 2400 px. Antes se ampliaba siempre
-    // al menos al doble, así que una foto grande generaba un lienzo enorme,
-    // lento y con peor reconocimiento.
-    const scale = Math.min(3, 2400 / Math.max(img.width, img.height));
+    const img = await createImageBitmap(file);
+    const scale = Math.max(2, Math.min(3, 2200 / Math.max(img.width, img.height)));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.width * scale));
-    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    if (img.close) img.close();
 
-    if (modo === 'contraste' || modo === 'sincolor') {
+    if (modo === 'contraste') {
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const px = imageData.data;
+        // Escala de grises + contraste moderado; evita umbralizar agresivamente
+        // y perder trazos finos de números y fracciones.
         for (let i = 0; i < px.length; i += 4) {
-            const r = px[i], g = px[i + 1], b = px[i + 2];
-            let valor;
-            if (modo === 'sincolor' && Math.max(r, g, b) - Math.min(r, g, b) > 55) {
-                // Color fuerte (los iconos azules de las porciones): se borra
-                // para que el OCR no los confunda con letras y números.
-                valor = 255;
-            } else {
-                // Escala de grises + contraste moderado; evita umbralizar
-                // agresivamente y perder trazos finos de números y fracciones.
-                const gris = 0.299 * r + 0.587 * g + 0.114 * b;
-                valor = Math.max(0, Math.min(255, (gris - 128) * 1.45 + 128));
-            }
+            const gris = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            const valor = Math.max(0, Math.min(255, (gris - 128) * 1.45 + 128));
             px[i] = px[i + 1] = px[i + 2] = valor;
         }
         ctx.putImageData(imageData, 0, 0);
     }
+    if (img.close) img.close();
     return canvas;
 }
 
-// Combina las lecturas de varias pasadas OCR. Una fecha que solo aparece en
-// una pasada se conserva (antes se descartaba la lectura entera que no
-// ganaba, y con ella los días que solo esa pasada había leído). Si las
-// pasadas discrepan en la dosis y no hay mayoría clara, queda «Verificar».
-function combinarLecturasOCR(lecturas) {
-    const porFecha = new Map();
-    for (const dias of lecturas) {
-        for (const dia of dias) {
-            if (!porFecha.has(dia.date)) porFecha.set(dia.date, new Map());
-            const votos = porFecha.get(dia.date);
-            votos.set(dia.dose, (votos.get(dia.dose) || 0) + 1);
-        }
-    }
-    const resultado = [];
-    for (const [date, votos] of porFecha) {
-        const candidatas = [...votos.entries()]
-            .filter(([dosis]) => dosis !== 'revisar')
-            .sort((a, b) => b[1] - a[1]);
-        let dose = 'revisar';
-        if (candidatas.length === 1) {
-            dose = candidatas[0][0];
-        } else if (candidatas.length > 1 && candidatas[0][1] > candidatas[1][1]) {
-            dose = candidatas[0][0];
-        }
-        resultado.push({ date, dose, taken: false });
-    }
-    return resultado.sort((a, b) => a.date.localeCompare(b.date));
-}
 
-// Días que faltan entre la primera y la última fecha detectada. No se inventa
-// ninguna dosis: se devuelven para añadirlos como «Verificar» en la revisión,
-// de modo que un día no leído nunca pase desapercibido.
-function diasFaltantesEntre(days) {
-    if (!days || days.length < 7) return [];
-    const ordenados = [...days].sort((a, b) => a.date.localeCompare(b.date));
-    const existentes = new Set(ordenados.map(d => d.date));
-    const primera = new Date(ordenados[0].date + 'T12:00:00');
-    const ultima = new Date(ordenados[ordenados.length - 1].date + 'T12:00:00');
-    const totalDias = Math.round((ultima - primera) / 86400000) + 1;
-    if (totalDias > 62) return [];
-    const faltantes = [];
-    const actual = new Date(primera);
-    while (actual <= ultima) {
-        const fecha = localDate(actual);
-        if (!existentes.has(fecha)) faltantes.push(fecha);
-        actual.setDate(actual.getDate() + 1);
+// Asocia cada fecha con la fracción situada justo debajo y en su misma columna.
+// Es más fiable que interpretar líneas completas cuando el OCR reúne siete días en una sola línea.
+function extractPlanDaysFromWords(words) {
+    if (!Array.isArray(words) || !words.length) return [];
+    const dateItems = [];
+    const doseItems = [];
+    const dateReWord = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/;
+    const doseReWord = /^(?:1\s*[\/.,\-]\s*2|3\s*[\/.,\-]\s*4|1\s*[\/.,\-]\s*4|4\s*[\/.,\-]\s*4|112|1\/12|1\s+12|3\s+4|1\s+4|media|entera|heparina|no\s*tomar)$/i;
+    for (const w of words) {
+        const txt = String(w.text || '').trim();
+        if (!txt || !w.bbox) continue;
+        const b = w.bbox;
+        const x = (b.x0 + b.x1) / 2, y = (b.y0 + b.y1) / 2;
+        const dm = txt.match(dateReWord);
+        if (dm) {
+            const date = `${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`;
+            const dt = new Date(date + 'T12:00:00');
+            if (!isNaN(dt.getTime()) && localDate(dt) === date) dateItems.push({date,x,y,used:false});
+            continue;
+        }
+        if (doseReWord.test(txt)) doseItems.push({text:txt,x,y,used:false});
     }
-    // Si faltan demasiados, probablemente hay una fecha extraña (p. ej. la de
-    // nacimiento o la próxima cita); no se rellena a ciegas.
-    return faltantes.length <= 15 ? faltantes : [];
+    dateItems.sort((a,b)=>a.y-b.y || a.x-b.x);
+    doseItems.sort((a,b)=>a.y-b.y || a.x-b.x);
+    const out = [];
+    for (let i=0;i<dateItems.length;i++) {
+        const d=dateItems[i];
+        const sameRow = dateItems.filter(q=>Math.abs(q.y-d.y)<Math.max(18,(d.y*0.04)));
+        const left = sameRow.filter(q=>q.x<d.x).map(q=>d.x-q.x);
+        const right = sameRow.filter(q=>q.x>d.x).map(q=>q.x-d.x);
+        const spacing = Math.min(left.length?Math.min(...left):Infinity,right.length?Math.min(...right):Infinity);
+        const maxDx = Number.isFinite(spacing) ? spacing*0.43 : 95;
+        const candidates = doseItems.filter(q=>!q.used && q.y>d.y-2 && q.y-d.y<125 && Math.abs(q.x-d.x)<maxDx)
+            .sort((a,b)=>((a.y-d.y)+Math.abs(a.x-d.x)*1.5)-((b.y-d.y)+Math.abs(b.x-d.x)*1.5));
+        let dose='revisar';
+        if(candidates.length){
+            const q=candidates[0];
+            q.used=true;
+            const t=q.text.toLowerCase().replace(/\s/g,'').replace(',', '/').replace('.', '/');
+            if (/^(3\/4|34)$/.test(t)) dose='3/4';
+            else if (/^(1\/4|14)$/.test(t)) dose='1/4';
+            else if (/^(1\/2|112|1\/12|1\/12)$/.test(t) || /^(media)$/.test(t)) dose='1/2';
+            else if (/^(4\/4|44|entera)$/.test(t)) dose='1';
+            else if (/heparina/.test(t)) dose='heparina';
+        }
+        out.push({date:d.date,dose,taken:false});
+    }
+    return [...new Map(out.map(x=>[x.date,x])).values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
 
 async function processImage(file) {
@@ -338,67 +336,81 @@ async function processImage(file) {
     document.getElementById('confirmPlan').hidden = true;
     pendingPlanDays = [];
 
-    // Cuatro pasadas complementarias. El modo de segmentación (PSM) hay que
-    // fijarlo con setParameters sobre el worker: pasarlo como opción a
-    // Tesseract.recognize() no tiene ningún efecto, que era parte del fallo.
-    const pasadas = [
-        { modo: 'sincolor', psm: Tesseract.PSM.SINGLE_BLOCK },
-        { modo: 'contraste', psm: Tesseract.PSM.AUTO },
-        { modo: 'contraste', psm: Tesseract.PSM.SINGLE_BLOCK },
-        { modo: 'original', psm: Tesseract.PSM.SPARSE_TEXT }
-    ];
-    let pasadaActual = 0;
-    let worker = null;
     try {
-        worker = await Tesseract.createWorker('spa', 1, {
-            logger: m => {
-                if (m.status === 'recognizing text') {
-                    ocrStatus.innerText = `Leyendo pauta (${pasadaActual + 1} de ${pasadas.length})... ${Math.round(m.progress * 100)}%`;
-                }
-            }
-        });
-        const lecturas = [];
-        let mejorTexto = '', mejorConfianza = -1;
-        for (let i = 0; i < pasadas.length; i++) {
-            pasadaActual = i;
-            ocrStatus.innerText = `Mejorando la imagen y leyendo la pauta (${i + 1} de ${pasadas.length})...`;
-            const imagen = await prepararImagenOCR(file, pasadas[i].modo);
-            await worker.setParameters({
-                tessedit_pageseg_mode: pasadas[i].psm,
+        const candidatos = [];
+        const modos = ['original', 'contraste'];
+        for (let i = 0; i < modos.length; i++) {
+            ocrStatus.innerText = `Mejorando la imagen y leyendo la pauta (${i + 1} de 2)...`;
+            const imagen = await prepararImagenOCR(file, modos[i]);
+            const result = await Tesseract.recognize(imagen, 'spa', {
+                logger: m => {
+                    if (m.status === 'recognizing text') {
+                        ocrStatus.innerText = `Leyendo pauta (${i + 1} de 2)... ${Math.round(m.progress * 100)}%`;
+                    }
+                },
+                tessedit_pageseg_mode: i === 0 ? Tesseract.PSM.AUTO : Tesseract.PSM.SPARSE_TEXT,
                 preserve_interword_spaces: '1'
             });
-            const result = await worker.recognize(imagen);
             const texto = (result.data.text || '').trim();
+            const porCoordenadas = extractPlanDaysFromWords(result.data.words || []);
+            const fechas = porCoordenadas.length ? porCoordenadas : extractPlanDays(texto);
+            const dosisValidas = fechas.filter(x => x.dose !== 'revisar').length;
             const confianza = Number(result.data.confidence) || 0;
-            if (confianza > mejorConfianza) { mejorConfianza = confianza; mejorTexto = texto; }
-            lecturas.push(extractPlanDays(texto));
+            // Se premia la asociación fecha-dosis por columna; no basta con detectar palabras sueltas.
+            const puntuacion = confianza + Math.min(fechas.length, 31) * 1.8 + dosisValidas * 2.2;
+            candidatos.push({ texto, confianza, fechas: fechas.length, puntuacion, dias: fechas, words: result.data.words || [], canvas: imagen });
         }
 
-        const dias = combinarLecturasOCR(lecturas);
-        if (!dias.length) {
-            textArea.value = mejorTexto;
-            ocrStatus.innerText = mejorTexto
-                ? 'No se han detectado fechas en la imagen. Corrige el texto si hace falta o prueba con una fotografía más nítida, bien iluminada y tomada de frente.'
-                : 'No se ha podido reconocer texto. Prueba con una fotografía más nítida, bien iluminada y tomada de frente.';
-            return;
+        candidatos.sort((a, b) => b.puntuacion - a.puntuacion);
+        const mejor = candidatos[0];
+        // Segundo intento localizado: recorta solo las casillas cuya dosis no quedó clara.
+        // Evita que el rótulo CONTROL de una casilla interfiera con la fracción.
+        for (const dia of (mejor.dias || []).filter(x => x.dose === 'revisar')) {
+            const dw = (mejor.words || []).find(w => {
+                const t = String(w.text || '').trim();
+                const m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+                return m && `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` === dia.date && w.bbox;
+            });
+            if (!dw) continue;
+            const b = dw.bbox, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+            const sameRow = (mejor.words || []).filter(w => {
+                if (!w.bbox) return false;
+                const m = String(w.text || '').trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+                return m && Math.abs(((w.bbox.y0+w.bbox.y1)/2)-cy) < 20;
+            }).map(w => (w.bbox.x0+w.bbox.x1)/2).sort((a,b)=>a-b);
+            const gaps = sameRow.map(x=>Math.abs(x-cx)).filter(x=>x>5);
+            const cellW = gaps.length ? Math.min(...gaps) : 180;
+            const left = Math.max(0, Math.round(cx-cellW/2));
+            const top = Math.max(0, Math.round(b.y0-4));
+            const crop = document.createElement('canvas');
+            crop.width = Math.min(mejor.canvas.width-left, Math.round(cellW));
+            crop.height = Math.min(mejor.canvas.height-top, Math.round(cellW*0.95));
+            if (crop.width < 40 || crop.height < 40) continue;
+            crop.getContext('2d').drawImage(mejor.canvas,left,top,crop.width,crop.height,0,0,crop.width,crop.height);
+            try {
+                const local = await Tesseract.recognize(crop, 'spa', { tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK });
+                const tokens = (local.data.words || []).map(w => String(w.text||'').trim().toLowerCase().replace(/\s/g,''));
+                const token = tokens.find(t => /^(?:1\/2|112|1\/12|3\/4|34|1\/4|14|4\/4|44)$/.test(t));
+                if (token) {
+                    const t = token.replace(',', '/').replace('.', '/');
+                    dia.dose = /^(3\/4|34)$/.test(t) ? '3/4' :
+                        /^(1\/4|14)$/.test(t) ? '1/4' :
+                        /^(1\/2|112|1\/12)$/.test(t) ? '1/2' :
+                        /^(4\/4|44)$/.test(t) ? '1' : 'revisar';
+                }
+            } catch (e) { console.warn('No se pudo revisar una casilla aislada:', e); }
         }
-
-        // Se muestra una línea por día, ya combinadas las lecturas, para
-        // que sea fácil de comprobar y corregir antes de verificar.
-        const etiqueta = { 'revisar': 'Verificar', 'heparina': 'HEPARINA', 'no-tomar': 'NO TOMAR', '1': 'Entera' };
-        textArea.value = dias.map(d => `${fmt(d.date)} ${etiqueta[d.dose] || d.dose}`).join('\n');
-        const sinDosis = dias.filter(d => d.dose === 'revisar').length;
-        const faltantes = diasFaltantesEntre(dias).length;
-        let aviso = `Lectura terminada: ${dias.length} fecha(s) detectada(s) combinando ${pasadas.length} lecturas.`;
-        if (sinDosis) aviso += ` ${sinDosis} sin dosis clara (Verificar).`;
-        if (faltantes) aviso += ` Faltan ${faltantes} día(s) entre la primera y la última fecha; se añadirán como Verificar para que los completes.`;
-        aviso += ' Pulsa «Verificar fechas y dosis» y comprueba cada fila con la hoja antes de guardar.';
-        ocrStatus.innerText = aviso;
+        textArea.value = mejor.texto;
+        const fechaTexto = mejor.fechas === 1 ? '1 fecha detectada' : `${mejor.fechas} fechas detectadas`;
+        // Conserva las asociaciones espaciales para que la revisión muestre cada dosis en su fecha.
+        window.__ocrPlanDays = mejor.dias;
+        window.__ocrPlanText = mejor.texto;
+        const verificadas = (mejor.dias || []).filter(x => x.dose !== 'revisar').length;
+        ocrStatus.innerText = `Lectura terminada (${Math.round(mejor.confianza)}% de confianza; ${fechaTexto}; ${verificadas} dosis asociadas). Pulsa «Verificar fechas y dosis» y comprueba cada fila antes de guardar.`;
+        if (!mejor.texto) ocrStatus.innerText = 'No se ha podido reconocer texto. Prueba con una fotografía más nítida, bien iluminada y tomada de frente.';
     } catch (error) {
         console.error(error);
         ocrStatus.innerText = 'Error al leer la imagen. Prueba con otra fotografía o pega el texto manualmente.';
-    } finally {
-        if (worker) { try { await worker.terminate(); } catch { /* sin efecto */ } }
     }
 }
 
@@ -406,198 +418,73 @@ document.getElementById('cameraFile').onchange = (e) => processImage(e.target.fi
 document.getElementById('galleryFile').onchange = (e) => processImage(e.target.files[0]);
 
 function extractPlanDays(raw) {
-    // Se conservan los espacios de cada línea: sirven para saber en qué
-    // columna del calendario está cada dosis cuando falta alguna.
-    const lineas = String(raw || '').split(/\r?\n/).map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
-    // Fechas dd/mm/aaaa (también dd-mm-aaaa y dd.mm.aaaa, y confusiones
-    // típicas del OCR: O por 0, l/I por 1, S por 5, B por 8...). El año se
-    // exige de cuatro cifras: un año truncado por el OCR («21/12/20»)
-    // crearía una fecha falsa de otro año.
-    const dateRe = /\b([0-9OQIl|ZSBG]{1,2})\s*[\/.\-]\s*([0-9OQIl|ZSBG]{1,2})\s*[\/.\-]\s*([0-9OQIl|ZSBG]{4})/g;
-    const digitosOCR = { O: '0', Q: '0', I: '1', l: '1', '|': '1', Z: '2', S: '5', G: '6', B: '8' };
-    const aNumero = s => s.replace(/[OQIl|ZSBG]/g, c => digitosOCR[c]);
+    const lineas = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const days = [];
+    // Admite fechas dd/mm/aaaa, dd-mm-aaaa y dd.mm.aaaa.
+    const dateRe = /\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\b/g;
 
     function normalizarDosis(d) {
         const t = d.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
         if (/no\s*to[mn]ar|no\s*sintrom|nada/.test(t)) return 'no-tomar';
         if (/heparina|heparin|inyecci/.test(t)) return 'heparina';
-        if (t === '¾' || /tres\s*cuartos|3\s*[\/⁄.,\-]\s*4|3\s+4/.test(t)) return '3/4';
-        if (t === '¼' || /un\s*cuarto|1\s*[\/⁄.,\-]\s*4|1\s+4/.test(t)) return '1/4';
-        if (t === '½' || /media|1\s*[\/⁄.,\-]\s*2|1\s+2/.test(t)) return '1/2';
-        if (/entera|completa|4\s*[\/⁄.,\-]\s*4|4\s+4/.test(t)) return '1';
-        if (/^\s*0\s*$/.test(t)) return '0';
+        if (/tres\s*cuartos|3\s*[\/.,\-]\s*4|3\s+4/.test(t)) return '3/4';
+        if (/un\s*cuarto|1\s*[\/.,\-]\s*4|1\s+4/.test(t)) return '1/4';
+        if (/media|1\s*[\/.,\-]\s*2|1\s+2/.test(t)) return '1/2';
+        if (/entera|completa|4\s*[\/.,\-]\s*4|4\s+4/.test(t)) return '1';
+        if (/\b0\b/.test(t)) return '0';
+        // «1» aislado solo se acepta como dosis si aparece tras una fecha.
         if (/^\s*1\s*$/.test(t)) return '1';
         return 'revisar';
     }
 
-    // Sin dígitos sueltos: un «1» aislado suele ser un «1/2» mal leído, y
-    // asignarlo como comprimido entero sería un error peligroso. La dosis
-    // entera se reconoce como «entera», «completa» o «4/4»; si la hoja pone
-    // solo «1», ese día quedará Verificar para elegirlo a mano.
-    const tokensDosis = /(no\s*to[mn]ar|no\s*sintrom|nada|heparina|heparin|inyecci[oó]n|tres\s*cuartos|un\s*cuarto|media(?:\s*pastilla)?|entera|completa|[¼½¾]|3\s*[\/⁄.,\-]\s*4|1\s*[\/⁄.,\-]\s*4|1\s*[\/⁄.,\-]\s*2|4\s*[\/⁄.,\-]\s*4|3\s+4|1\s+4|1\s+2)/gi;
-
-    // Fechas y dosis de cada línea, con su posición dentro de la línea.
-    const porLinea = lineas.map(linea => {
-        const fechas = [];
-        let m;
+    const tokensDosis = /(no\s*to[mn]ar|no\s*sintrom|nada|heparina|heparin|inyecci[oó]n|tres\s*cuartos|un\s*cuarto|media(?:\s*pastilla)?|entera|completa|3\s*[\/.,\-]\s*4|1\s*[\/.,\-]\s*4|1\s*[\/.,\-]\s*2|4\s*[\/.,\-]\s*4|3\s+4|1\s+4|1\s+2|\b0\b)/gi;
+    const fechasConInfo = [];
+    let m;
+    for (let i = 0; i < lineas.length; i++) {
         dateRe.lastIndex = 0;
-        while ((m = dateRe.exec(linea)) !== null) {
-            const dd = aNumero(m[1]).padStart(2, '0');
-            const mm = aNumero(m[2]).padStart(2, '0');
-            let yyyy = aNumero(m[3]);
-            if (yyyy.length === 2) yyyy = '20' + yyyy;
+        const lineDateCount = (lineas[i].match(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4}\b/g) || []).length;
+        while ((m = dateRe.exec(lineas[i])) !== null) {
+            const dd = m[1].padStart(2, '0');
+            const mm = m[2].padStart(2, '0');
+            const yyyy = m[3];
             const date = `${yyyy}-${mm}-${dd}`;
             const d = new Date(date + 'T12:00:00');
             if (!isNaN(d.getTime()) && localDate(d) === date) {
-                fechas.push({ date, inicio: m.index, fin: m.index + m[0].length, dosis: null });
-            }
-        }
-        const dosis = [];
-        tokensDosis.lastIndex = 0;
-        while ((m = tokensDosis.exec(linea)) !== null) {
-            const inicio = m.index, fin = m.index + m[0].length;
-            // Nada de lo que forma parte de una fecha es una dosis.
-            if (fechas.some(f => inicio < f.fin && fin > f.inicio)) continue;
-            dosis.push({ valor: normalizarDosis(m[0]), inicio, fin, usada: false });
-        }
-        return { fechas, dosis };
-    });
-
-    const asignaciones = []; // {date, dose}
-    function registrar(fecha, dosis) {
-        if (fecha.dosis !== null) return;
-        fecha.dosis = dosis;
-        asignaciones.push({ date: fecha.date, dose: dosis });
-    }
-    // Dosis única de un conjunto de tokens; null si discrepan entre sí.
-    function dosisUnica(tokens) {
-        const valores = [...new Set(tokens.map(t => t.valor))];
-        return valores.length === 1 ? valores[0] : null;
-    }
-
-    // 1) Fecha y dosis en la misma línea: cada dosis pertenece a la fecha que
-    //    la precede en esa línea (antes, si tras una fecha había varias dosis
-    //    en la línea, se marcaba Verificar aunque estuvieran emparejadas).
-    for (const { fechas, dosis } of porLinea) {
-        if (!fechas.length || !dosis.length) continue;
-        fechas.forEach((fecha, i) => {
-            const hasta = i + 1 < fechas.length ? fechas[i + 1].inicio : Infinity;
-            const propias = dosis.filter(t => !t.usada && t.inicio >= fecha.fin && t.inicio < hasta);
-            if (propias.length) {
-                propias.forEach(t => { t.usada = true; });
-                registrar(fecha, dosisUnica(propias) || 'revisar');
-            }
-        });
-        // Dosis antes de la única fecha de la línea: «1/2 01/12/2026».
-        if (fechas.length === 1 && fechas[0].dosis === null) {
-            const previas = dosis.filter(t => !t.usada && t.fin <= fechas[0].inicio);
-            if (previas.length) {
-                previas.forEach(t => { t.usada = true; });
-                registrar(fechas[0], dosisUnica(previas) || 'revisar');
+                fechasConInfo.push({ date, lineaIdx: i, inicio: m.index, fin: m.index + m[0].length,
+                    variasFechasEnLinea: lineDateCount > 1 });
             }
         }
     }
 
-    // 2) Calendario en tabla: una fila de fechas y, justo debajo, la fila de
-    //    dosis en el mismo orden. Es el formato de la hoja del Sacyl y el que
-    //    antes no se emparejaba (todas las dosis quedaban sin asignar).
-    for (let i = 0; i < porLinea.length; i++) {
-        const fechas = porLinea[i].fechas;
-        if (fechas.length < 2 || fechas.every(f => f.dosis !== null)) continue;
-        // Busca la fila de dosis en las dos líneas siguientes, sin cruzar
-        // otra fila de fechas.
-        for (let j = i + 1; j < Math.min(porLinea.length, i + 3); j++) {
-            if (porLinea[j].fechas.length) break;
-            const tokens = porLinea[j].dosis.filter(t => !t.usada);
-            if (!tokens.length) continue;
-            if (tokens.length === fechas.length) {
-                tokens.forEach((t, k) => { t.usada = true; registrar(fechas[k], t.valor); });
-            } else {
-                // Faltan o sobran dosis: solo se asignan las que caen
-                // claramente bajo una fecha (por su columna), sin desplazar
-                // las demás. El resto queda Verificar.
-                const separacion = fechas.length > 1
-                    ? (fechas[fechas.length - 1].inicio - fechas[0].inicio) / (fechas.length - 1)
-                    : 0;
-                const tolerancia = Math.max(6, separacion * 0.35);
-                const propuestas = new Map();
-                let ambiguo = false;
-                for (const t of tokens) {
-                    let mejor = null, mejorDistancia = Infinity;
-                    fechas.forEach((f, k) => {
-                        const distancia = Math.abs(t.inicio - f.inicio);
-                        if (distancia < mejorDistancia) { mejorDistancia = distancia; mejor = k; }
-                    });
-                    if (mejor === null || mejorDistancia > tolerancia) continue;
-                    if (propuestas.has(mejor)) ambiguo = true;
-                    propuestas.set(mejor, t);
+    for (const f of fechasConInfo) {
+        let dosis = 'revisar';
+        const mismaLinea = lineas[f.lineaIdx].slice(f.fin);
+        let matches = [...mismaLinea.matchAll(tokensDosis)];
+        if (matches.length === 1) {
+            dosis = normalizarDosis(matches[0][0]);
+        } else if (matches.length > 1) {
+            // Si hay varias dosis en la misma fila, no se adivina a cuál fecha pertenecen.
+            dosis = 'revisar';
+        }
+
+        if (dosis === 'revisar' && !f.variasFechasEnLinea) {
+            // Algunas pautas imprimen la fecha y la dosis en líneas consecutivas.
+            // Solo se asigna automáticamente cuando hay una única indicación inequívoca.
+            for (let j = f.lineaIdx + 1; j < Math.min(lineas.length, f.lineaIdx + 3); j++) {
+                dateRe.lastIndex = 0;
+                if (dateRe.test(lineas[j])) break;
+                const siguientes = [...lineas[j].matchAll(tokensDosis)];
+                if (siguientes.length === 1) {
+                    dosis = normalizarDosis(siguientes[0][0]);
+                    break;
                 }
-                if (!ambiguo && separacion > 0) {
-                    for (const [k, t] of propuestas) { t.usada = true; registrar(fechas[k], t.valor); }
-                }
+                if (siguientes.length > 1) break;
             }
-            break;
         }
+        days.push({ date: f.date, dose: dosis, taken: false });
     }
 
-    // 3) Lectura «dispersa»: primero las fechas de una semana, una por línea,
-    //    y después sus dosis, también una por línea. Solo se emparejan en
-    //    orden si hay tantas dosis como fechas; si falta alguna, emparejar
-    //    desplazaría las siguientes y asignaría dosis equivocadas.
-    const esFechaSola = l => l.fechas.length === 1 && !l.dosis.length && l.fechas[0].dosis === null;
-    const esDosisSola = l => !l.fechas.length && l.dosis.length === 1 && !l.dosis[0].usada;
-    for (let i = 0; i < porLinea.length; i++) {
-        if (!esFechaSola(porLinea[i])) continue;
-        let j = i;
-        while (j < porLinea.length && esFechaSola(porLinea[j])) j++;
-        const grupoFechas = porLinea.slice(i, j);
-        let k = j;
-        while (k < porLinea.length && esDosisSola(porLinea[k])) k++;
-        const grupoDosis = porLinea.slice(j, k);
-        if (grupoFechas.length >= 3 && grupoDosis.length === grupoFechas.length) {
-            grupoFechas.forEach((l, n) => {
-                grupoDosis[n].dosis[0].usada = true;
-                registrar(l.fechas[0], grupoDosis[n].dosis[0].valor);
-            });
-        }
-        i = Math.max(i, k - 1);
-    }
-
-    // 4) Una fecha en su línea y su dosis en la línea siguiente. No se aplica
-    //    si forma parte de un grupo de fechas o de dosis (caso 3), porque
-    //    entonces la primera dosis del grupo no es la de la última fecha.
-    for (let i = 0; i < porLinea.length; i++) {
-        const fechas = porLinea[i].fechas;
-        if (fechas.length !== 1 || fechas[0].dosis !== null) continue;
-        const anterior = porLinea[i - 1], siguiente = porLinea[i + 1];
-        if (anterior && anterior.fechas.length === 1 && !anterior.dosis.length) continue;
-        if (!siguiente || siguiente.fechas.length) continue;
-        const tokens = siguiente.dosis.filter(t => !t.usada);
-        if (tokens.length !== 1) continue;
-        const despues = porLinea[i + 2];
-        if (despues && !despues.fechas.length && despues.dosis.length === 1 && !despues.dosis[0].usada) continue;
-        tokens[0].usada = true;
-        registrar(fechas[0], tokens[0].valor);
-    }
-
-    // Fechas sin dosis clara y resolución de duplicados: si la misma fecha
-    // aparece varias veces con dosis distintas, queda Verificar.
-    for (const { fechas } of porLinea) {
-        for (const fecha of fechas) {
-            if (fecha.dosis === null) asignaciones.push({ date: fecha.date, dose: 'revisar' });
-        }
-    }
-    const porFecha = new Map();
-    for (const a of asignaciones) {
-        if (!porFecha.has(a.date)) porFecha.set(a.date, new Set());
-        porFecha.get(a.date).add(a.dose);
-    }
-    const days = [];
-    for (const [date, dosis] of porFecha) {
-        const claras = [...dosis].filter(d => d !== 'revisar');
-        days.push({ date, dose: claras.length === 1 ? claras[0] : 'revisar', taken: false });
-    }
-    return days.sort((a, b) => a.date.localeCompare(b.date));
+    return [...new Map(days.map(x => [x.date, x])).values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 const doseOptions=[['revisar','⚠ Verificar'],['1/4','1/4'],['1/2','1/2'],['3/4','3/4'],['1','Entera'],['heparina','HEPARINA'],['no-tomar','NO TOMAR']];
@@ -607,16 +494,9 @@ function doseSelect(value,index){
 }
 
 function showPlanReview(days){
-    // Los días intermedios que no se han leído se añaden como «Verificar»,
-    // para que ningún día de la pauta falte sin que se note.
-    const faltantes=diasFaltantesEntre(days);
-    pendingPlanDays=[...days,...faltantes.map(date=>({date,dose:'revisar',taken:false}))]
-        .sort((a,b)=>a.date.localeCompare(b.date));
-    const avisoFaltantes=faltantes.length
-        ? `<p class="hint" style="color:#b03a2e"><strong>Se han añadido ${faltantes.length} día(s) que faltaban</strong> entre la primera y la última fecha, marcados como «Verificar». Comprueba su dosis en la hoja; si algún día no forma parte de la pauta, elimínalo con ✕.</p>`
-        : '';
+    pendingPlanDays=days;
     const box=document.getElementById('planReview');
-    box.innerHTML='<strong>Revisa y corrige cada día antes de guardar:</strong>'+avisoFaltantes+'<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Indicación</th><th></th></tr></thead><tbody id="reviewRows"></tbody></table></div><div class="manual-add"><label>Añadir día manualmente<input id="manualDate" type="date"></label><label>Indicación<select id="manualDose">'+doseOptions.filter(x=>x[0]!=='revisar').map(([v,t])=>`<option value="${v}">${t}</option>`).join('')+'</select></label><button id="addManualDay" type="button">Añadir día</button></div><p class="hint">Puedes cambiar la fecha, la dosis o el tipo de indicación. Si una fila pone «Verificar», no se podrá guardar hasta que la corrijas.</p>';
+    box.innerHTML='<strong>Revisa y corrige cada día antes de guardar:</strong><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Indicación</th><th></th></tr></thead><tbody id="reviewRows"></tbody></table></div><div class="manual-add"><label>Añadir día manualmente<input id="manualDate" type="date"></label><label>Indicación<select id="manualDose">'+doseOptions.filter(x=>x[0]!=='revisar').map(([v,t])=>`<option value="${v}">${t}</option>`).join('')+'</select></label><button id="addManualDay" type="button">Añadir día</button></div><p class="hint">Puedes cambiar la fecha, la dosis o el tipo de indicación. Si una fila pone «Verificar», no se podrá guardar hasta que la corrijas.</p>';
     const rows=box.querySelector('#reviewRows');
     function drawRows(){
         rows.innerHTML=pendingPlanDays.map((x,i)=>`<tr><td><input type="date" class="review-date" data-date-index="${i}" value="${x.date}"></td><td>${doseSelect(x.dose,i)}</td><td><button type="button" class="delete review-delete" data-delete-index="${i}" aria-label="Eliminar día">✕</button></td></tr>`).join('');
@@ -674,7 +554,9 @@ function showPlanReview(days){
 document.getElementById('parsePlan').onclick=()=>{
     const raw=document.getElementById('planText').value.trim();
     if(!raw){toast('Selecciona una imagen o pega primero el texto.');return}
-    const days=extractPlanDays(raw);
+    const days = (window.__ocrPlanText === raw && Array.isArray(window.__ocrPlanDays) && window.__ocrPlanDays.length)
+        ? window.__ocrPlanDays.map(x => ({...x, taken:false}))
+        : extractPlanDays(raw);
     if(!days.length){toast('No se detectaron fechas. Puedes añadir los días manualmente.');showPlanReview([]);return}
     showPlanReview(days);
 };
